@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,8 @@ import (
 	"github.com/imgproxy/imgproxy/v3/version"
 )
 
+type requestTagCtxKey struct{}
+
 type spanCtxKey struct{}
 
 type GaugeFunc func() float64
@@ -35,7 +38,35 @@ var (
 
 	gaugeFuncs      = make(map[string]GaugeFunc)
 	gaugeFuncsMutex sync.RWMutex
+
+	ddTags []string // Additional tags from DD_TAGS environment variable
 )
+
+// getRequestTag extracts the request tag from context if present
+func getRequestTag(ctx context.Context) string {
+	if tag, ok := ctx.Value(requestTagCtxKey{}).(string); ok {
+		return tag
+	}
+	return ""
+}
+
+// buildMetricTags builds tags for metrics including DD_TAGS and request tag from context
+func buildMetricTags(ctx context.Context, baseTags []string) []string {
+	tags := make([]string, 0, len(baseTags)+len(ddTags)+1)
+
+	// Add base tags
+	tags = append(tags, baseTags...)
+
+	// Add DD_TAGS
+	tags = append(tags, ddTags...)
+
+	// Add request tag if present
+	if requestTag := getRequestTag(ctx); len(requestTag) > 0 {
+		tags = append(tags, "request_tag:"+requestTag)
+	}
+
+	return tags
+}
 
 func Init() {
 	if !config.DataDogEnable {
@@ -45,6 +76,14 @@ func Init() {
 	name := os.Getenv("DD_SERVICE")
 	if len(name) == 0 {
 		name = "imgproxy"
+	}
+
+	// Parse DD_TAGS environment variable
+	if ddTagsEnv := os.Getenv("DD_TAGS"); len(ddTagsEnv) > 0 {
+		ddTags = strings.Split(ddTagsEnv, ",")
+		for i, tag := range ddTags {
+			ddTags[i] = strings.TrimSpace(tag)
+		}
 	}
 
 	logStartup := false
@@ -117,6 +156,12 @@ func StartRootSpan(ctx context.Context, rw http.ResponseWriter, r *http.Request)
 		tracer.Tag(ext.HTTPMethod, r.Method),
 		tracer.Tag(ext.HTTPURL, r.RequestURI),
 	)
+
+	// Add request tag if present in context
+	if requestTag := getRequestTag(ctx); len(requestTag) > 0 {
+		span.SetTag("request_tag", requestTag)
+	}
+
 	cancel := func() { span.Finish() }
 
 	newRw := httpsnoop.Wrap(rw, httpsnoop.Hooks{
@@ -193,20 +238,35 @@ func AddGaugeFunc(name string, f GaugeFunc) {
 }
 
 func ObserveBufferSize(t string, size int) {
+	ObserveBufferSizeWithContext(context.Background(), t, size)
+}
+
+func ObserveBufferSizeWithContext(ctx context.Context, t string, size int) {
 	if enabledMetrics {
-		statsdClient.Histogram("imgproxy.buffer.size", float64(size), []string{"type:" + t}, 1)
+		tags := buildMetricTags(ctx, []string{"type:" + t})
+		statsdClient.Histogram("imgproxy.buffer.size", float64(size), tags, 1)
 	}
 }
 
 func SetBufferDefaultSize(t string, size int) {
+	SetBufferDefaultSizeWithContext(context.Background(), t, size)
+}
+
+func SetBufferDefaultSizeWithContext(ctx context.Context, t string, size int) {
 	if enabledMetrics {
-		statsdClient.Gauge("imgproxy.buffer.default_size", float64(size), []string{"type:" + t}, 1)
+		tags := buildMetricTags(ctx, []string{"type:" + t})
+		statsdClient.Gauge("imgproxy.buffer.default_size", float64(size), tags, 1)
 	}
 }
 
 func SetBufferMaxSize(t string, size int) {
+	SetBufferMaxSizeWithContext(context.Background(), t, size)
+}
+
+func SetBufferMaxSizeWithContext(ctx context.Context, t string, size int) {
 	if enabledMetrics {
-		statsdClient.Gauge("imgproxy.buffer.max_size", float64(size), []string{"type:" + t}, 1)
+		tags := buildMetricTags(ctx, []string{"type:" + t})
+		statsdClient.Gauge("imgproxy.buffer.max_size", float64(size), tags, 1)
 	}
 }
 

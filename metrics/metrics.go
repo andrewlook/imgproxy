@@ -150,25 +150,37 @@ func SendError(ctx context.Context, errType string, err error) {
 }
 
 func ObserveBufferSize(t string, size int) {
+	ObserveBufferSizeWithContext(context.Background(), t, size)
+}
+
+func ObserveBufferSizeWithContext(ctx context.Context, t string, size int) {
 	prometheus.ObserveBufferSize(t, size)
 	newrelic.ObserveBufferSize(t, size)
-	datadog.ObserveBufferSize(t, size)
+	datadog.ObserveBufferSizeWithContext(ctx, t, size)
 	otel.ObserveBufferSize(t, size)
 	cloudwatch.ObserveBufferSize(t, size)
 }
 
 func SetBufferDefaultSize(t string, size int) {
+	SetBufferDefaultSizeWithContext(context.Background(), t, size)
+}
+
+func SetBufferDefaultSizeWithContext(ctx context.Context, t string, size int) {
 	prometheus.SetBufferDefaultSize(t, size)
 	newrelic.SetBufferDefaultSize(t, size)
-	datadog.SetBufferDefaultSize(t, size)
+	datadog.SetBufferDefaultSizeWithContext(ctx, t, size)
 	otel.SetBufferDefaultSize(t, size)
 	cloudwatch.SetBufferDefaultSize(t, size)
 }
 
 func SetBufferMaxSize(t string, size int) {
+	SetBufferMaxSizeWithContext(context.Background(), t, size)
+}
+
+func SetBufferMaxSizeWithContext(ctx context.Context, t string, size int) {
 	prometheus.SetBufferMaxSize(t, size)
 	newrelic.SetBufferMaxSize(t, size)
-	datadog.SetBufferMaxSize(t, size)
+	datadog.SetBufferMaxSizeWithContext(ctx, t, size)
 	otel.SetBufferMaxSize(t, size)
 	cloudwatch.SetBufferMaxSize(t, size)
 }

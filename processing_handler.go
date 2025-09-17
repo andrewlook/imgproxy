@@ -32,6 +32,16 @@ import (
 	"github.com/imgproxy/imgproxy/v3/vips"
 )
 
+type requestTagCtxKey struct{}
+
+// getRequestTag extracts the request tag from context if present
+func getRequestTag(ctx context.Context) string {
+	if tag, ok := ctx.Value(requestTagCtxKey{}).(string); ok {
+		return tag
+	}
+	return ""
+}
+
 var (
 	queueSem      *semaphore.Weighted
 	processingSem *semaphore.Weighted
@@ -162,13 +172,16 @@ func respondWithImage(reqID string, r *http.Request, rw http.ResponseWriter, sta
 		}
 	}
 
-	router.LogResponse(
-		reqID, r, statusCode, ierr,
-		log.Fields{
-			"image_url":          originURL,
-			"processing_options": po,
-		},
-	)
+	logFields := log.Fields{
+		"image_url":          originURL,
+		"processing_options": po,
+	}
+
+	if requestTag := getRequestTag(r.Context()); len(requestTag) > 0 {
+		logFields["request_tag"] = requestTag
+	}
+
+	router.LogResponse(reqID, r, statusCode, ierr, logFields)
 }
 
 func respondWithNotModified(reqID string, r *http.Request, rw http.ResponseWriter, po *options.ProcessingOptions, originURL string, originHeaders map[string]string) {
@@ -176,13 +189,17 @@ func respondWithNotModified(reqID string, r *http.Request, rw http.ResponseWrite
 	setVary(rw)
 
 	rw.WriteHeader(304)
-	router.LogResponse(
-		reqID, r, 304, nil,
-		log.Fields{
-			"image_url":          originURL,
-			"processing_options": po,
-		},
-	)
+
+	logFields := log.Fields{
+		"image_url":          originURL,
+		"processing_options": po,
+	}
+
+	if requestTag := getRequestTag(r.Context()); len(requestTag) > 0 {
+		logFields["request_tag"] = requestTag
+	}
+
+	router.LogResponse(reqID, r, 304, nil, logFields)
 }
 
 func sendErr(ctx context.Context, errType string, err error) {
@@ -222,8 +239,21 @@ func handleProcessing(reqID string, rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	path := r.RequestURI
+	var requestTag string
 	if queryStart := strings.IndexByte(path, '?'); queryStart >= 0 {
+		queryString := path[queryStart+1:]
 		path = path[:queryStart]
+
+		// Parse query parameters to extract the tag
+		if queryValues, err := url.ParseQuery(queryString); err == nil {
+			requestTag = queryValues.Get("tag")
+		}
+	}
+
+	// Store the request tag in context for use by metrics and logging
+	if len(requestTag) > 0 {
+		ctx = context.WithValue(ctx, requestTagCtxKey{}, requestTag)
+		r = r.WithContext(ctx)
 	}
 
 	if len(config.PathPrefix) > 0 {

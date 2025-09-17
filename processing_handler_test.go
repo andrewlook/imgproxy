@@ -765,6 +765,86 @@ func (s *ProcessingHandlerTestSuite) TestAlwaysRasterizeSvgWithFormat() {
 	s.Require().Equal("image/svg+xml", res.Header.Get("Content-Type"))
 }
 
+func (s *ProcessingHandlerTestSuite) TestRequestTagQueryParameter() {
+	data := s.readTestFile("test1.png")
+
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(200)
+		rw.Write(data)
+	}))
+	defer ts.Close()
+
+	// Test with tag parameter
+	rw := s.send(fmt.Sprintf("/unsafe/plain/%s?tag=test-surface", ts.URL))
+	res := rw.Result()
+
+	s.Require().Equal(200, res.StatusCode)
+}
+
+func (s *ProcessingHandlerTestSuite) TestRequestTagQueryParameterWithOtherParams() {
+	data := s.readTestFile("test1.png")
+
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(200)
+		rw.Write(data)
+	}))
+	defer ts.Close()
+
+	// Test with tag parameter and other query parameters
+	rw := s.send(fmt.Sprintf("/unsafe/plain/%s?tag=mobile-app&other=value&foo=bar", ts.URL))
+	res := rw.Result()
+
+	s.Require().Equal(200, res.StatusCode)
+}
+
+func (s *ProcessingHandlerTestSuite) TestRequestTagEmpty() {
+	data := s.readTestFile("test1.png")
+
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(200)
+		rw.Write(data)
+	}))
+	defer ts.Close()
+
+	// Test with empty tag parameter
+	rw := s.send(fmt.Sprintf("/unsafe/plain/%s?tag=", ts.URL))
+	res := rw.Result()
+
+	s.Require().Equal(200, res.StatusCode)
+}
+
+func (s *ProcessingHandlerTestSuite) TestRequestNoTag() {
+	data := s.readTestFile("test1.png")
+
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(200)
+		rw.Write(data)
+	}))
+	defer ts.Close()
+
+	// Test without tag parameter
+	rw := s.send(fmt.Sprintf("/unsafe/plain/%s", ts.URL))
+	res := rw.Result()
+
+	s.Require().Equal(200, res.StatusCode)
+}
+
+func (s *ProcessingHandlerTestSuite) TestRequestTagWithProcessingOptions() {
+	data := s.readTestFile("test1.png")
+
+	ts := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(200)
+		rw.Write(data)
+	}))
+	defer ts.Close()
+
+	// Test with tag parameter and processing options
+	rw := s.send(fmt.Sprintf("/unsafe/w:100/h:100/plain/%s?tag=dashboard", ts.URL))
+	res := rw.Result()
+
+	s.Require().Equal(200, res.StatusCode)
+}
+
 func TestProcessingHandler(t *testing.T) {
 	suite.Run(t, new(ProcessingHandlerTestSuite))
 }

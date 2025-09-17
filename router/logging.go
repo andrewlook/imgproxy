@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"net"
 	"net/http"
 
@@ -8,16 +9,32 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+type requestTagCtxKey struct{}
+
+// getRequestTag extracts the request tag from context if present
+func getRequestTag(ctx context.Context) string {
+	if tag, ok := ctx.Value(requestTagCtxKey{}).(string); ok {
+		return tag
+	}
+	return ""
+}
+
 func LogRequest(reqID string, r *http.Request) {
 	path := r.RequestURI
 
 	clientIP, _, _ := net.SplitHostPort(r.RemoteAddr)
 
-	log.WithFields(log.Fields{
+	fields := log.Fields{
 		"request_id": reqID,
 		"method":     r.Method,
 		"client_ip":  clientIP,
-	}).Infof("Started %s", path)
+	}
+
+	if requestTag := getRequestTag(r.Context()); len(requestTag) > 0 {
+		fields["request_tag"] = requestTag
+	}
+
+	log.WithFields(fields).Infof("Started %s", path)
 }
 
 func LogResponse(reqID string, r *http.Request, status int, err *ierrors.Error, additional ...log.Fields) {
@@ -39,6 +56,10 @@ func LogResponse(reqID string, r *http.Request, status int, err *ierrors.Error, 
 		"method":     r.Method,
 		"status":     status,
 		"client_ip":  clientIP,
+	}
+
+	if requestTag := getRequestTag(r.Context()); len(requestTag) > 0 {
+		fields["request_tag"] = requestTag
 	}
 
 	if err != nil {
